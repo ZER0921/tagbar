@@ -3548,7 +3548,12 @@ function! s:HandleOnlyWindow() abort
 
         try
             try
-                quit
+                if has('patch-9.0.907')
+                    " Vim forbids closing the window inside an autocommand, so let's do it afterwards
+                    call timer_start(1, {-> execute('q', 'silent!') })
+                else
+                    quit
+                endif
             catch /.*/ " This can be E173 and maybe others
                 call s:OpenWindow('')
                 echoerr v:exception
