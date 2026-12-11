@@ -675,10 +675,17 @@ function! s:CheckForExCtags(silent) abort
         return 0
     endif
 
-    let ctags_output = s:ExecuteCtags(ctags_cmd)
+    let ctags_output = s:ReadCtagsCache('--version')
+    if ctags_output ==# ''
+        let ctags_output = s:ExecuteCtags(ctags_cmd)
 
-    call tagbar#debug#log("Command output:\n" . ctags_output)
-    call tagbar#debug#log('Exit code: ' . s:shell_error)
+        call tagbar#debug#log("Command output:\n" . ctags_output)
+        call tagbar#debug#log('Exit code: ' . s:shell_error)
+    else
+        " The cached output was read successfully, so don't let a stale
+        " v:shell_error from an earlier command make us think it failed.
+        let s:shell_error = 0
+    endif
 
     if s:shell_error || ctags_output !~# '\(Exuberant\|Universal\) Ctags'
         let l:errmsg = 'Tagbar: Ctags doesn''t seem to be Exuberant Ctags!'
@@ -784,21 +791,104 @@ function! s:CheckFTCtags(bin, ftype) abort
     return ''
 endfunction
 
+" s:ctags_cache_dir() {{{2
+" Return the directory that holds the ctags cache files, or '' if it can't be
+" determined. By default the cache files live next to the ctags executable.
+" Set g:tagbar_ctags_cache_dir to override the location, and
+" g:tagbar_cache_ctags_info to 0 to disable reading the cache files at all.
+function! s:ctags_cache_dir() abort
+    if exists('g:tagbar_ctags_cache_dir') && g:tagbar_ctags_cache_dir !=# ''
+        return expand(g:tagbar_ctags_cache_dir)
+    endif
+
+    if !exists('g:tagbar_ctags_bin') || g:tagbar_ctags_bin ==# ''
+        return ''
+    endif
+
+    " g:tagbar_ctags_bin may be a bare executable name (e.g. 'ctags'), in
+    " which case we have to resolve it through $PATH first.
+    let ctags_bin = expand(g:tagbar_ctags_bin)
+    let resolved  = exepath(ctags_bin)
+    if resolved !=# ''
+        let ctags_bin = resolved
+    endif
+
+    if ctags_bin !~# '[\\/]'
+        return ''
+    endif
+
+    return fnamemodify(fnamemodify(ctags_bin, ':p'), ':h')
+endfunction
+
+" s:ReadCtagsCache() {{{2
+" Return the cached output of an informational ctags option, or '' if there is
+" no usable cache file. The output of options like '--version' and
+" '--list-languages' only depends on the ctags executable (and on its
+" configuration), but spawning ctags can be very slow on some systems (e.g.
+" Windows), so reading a file instead is much cheaper.
+function! s:ReadCtagsCache(option) abort
+    if !get(g:, 'tagbar_cache_ctags_info', 1)
+        return ''
+    endif
+
+    let cache_dir = s:ctags_cache_dir()
+    if cache_dir ==# ''
+        return ''
+    endif
+
+    if a:option ==# '--version'
+        let cache_name = 'ctags-version.txt'
+    elseif a:option ==# '--list-languages'
+        let cache_name = 'ctags-list-languages.txt'
+    else
+        return ''
+    endif
+
+    let cache_file = cache_dir . '/' . cache_name
+    if !filereadable(cache_file)
+        return ''
+    endif
+
+    " Read in binary mode so that the line endings are preserved, then strip
+    " any CR so that files written by Windows tools work as well.
+    let lines = readfile(cache_file, 'b')
+    call map(lines, 'substitute(v:val, "\r$", "", "")')
+    if !empty(lines) && lines[-1] ==# ''
+        call remove(lines, -1)
+    endif
+
+    let output = join(lines, "\n")
+    if output ==# ''
+        " Treat an empty cache file as missing so a broken file doesn't make
+        " Tagbar think ctags doesn't support any language.
+        return ''
+    endif
+
+    call tagbar#debug#log('Using cached ctags ' . a:option .
+                \ ' output from ' . cache_file)
+
+    return output
+endfunction
+
 " s:GetSupportedFiletypes() {{{2
 function! s:GetSupportedFiletypes() abort
     call tagbar#debug#log('Getting filetypes supported by Exuberant Ctags')
 
-    let ctags_cmd = s:EscapeCtagsCmd(g:tagbar_ctags_bin, '--list-languages')
-    if ctags_cmd ==# ''
-        return
-    endif
+    let ctags_output = s:ReadCtagsCache('--list-languages')
+    if ctags_output ==# ''
+        let ctags_cmd = s:EscapeCtagsCmd(g:tagbar_ctags_bin,
+                                       \ '--list-languages')
+        if ctags_cmd ==# ''
+            return
+        endif
 
-    let ctags_output = s:ExecuteCtags(ctags_cmd)
+        let ctags_output = s:ExecuteCtags(ctags_cmd)
 
-    if s:shell_error
-        " this shouldn't happen as potential problems would have already been
-        " caught by the previous ctags checking
-        return
+        if s:shell_error
+            " this shouldn't happen as potential problems would have already
+            " been caught by the previous ctags checking
+            return
+        endif
     endif
 
     let types = split(ctags_output, '\n\+')

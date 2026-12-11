@@ -523,6 +523,58 @@ Example:
         let g:tagbar_ctags_bin = 'C:\Ctags5.8\ctags.exe'
 <
 
+                                               *g:tagbar_cache_ctags_info*
+g:tagbar_cache_ctags_info~
+Default: 1
+
+On some systems starting an external process is very slow (e.g. on Windows,
+where it can take up to a second per call). Tagbar has to run ctags with the
+'--version' and '--list-languages' options once when it is initialized; their
+output only depends on the ctags executable and its configuration, so it can
+be cached in text files instead of being generated every time.
+
+When this option is enabled, Tagbar looks for the following two files in the
+directory containing the ctags executable (see |g:tagbar_ctags_cache_dir|):
+>
+        ctags-version.txt           output of "ctags --version"
+        ctags-list-languages.txt    output of "ctags --list-languages"
+<
+If a file exists and is not empty, its contents are used instead of running
+ctags. This can save two process launches; the actual tag generation of the
+current file always runs ctags as usual. Empty files are ignored, and the
+contents are still checked (e.g. for the ctags version), so a broken cache
+file results in Tagbar being disabled just as a broken ctags installation
+would.
+
+The files have to be regenerated whenever the ctags executable is updated or
+its configuration (e.g. ~/.ctags.d, optlib parsers) changes, otherwise Tagbar
+will use stale information. To create them, run:
+>
+        ctags --version        > /path/to/ctags-version.txt
+        ctags --list-languages > /path/to/ctags-list-languages.txt
+<
+Set this option to 0 to always run ctags and never read the cache files.
+
+Example:
+>
+        let g:tagbar_cache_ctags_info = 0
+<
+
+                                              *g:tagbar_ctags_cache_dir*
+g:tagbar_ctags_cache_dir~
+Default: empty
+
+The directory the ctags cache files described in |g:tagbar_cache_ctags_info|
+are looked up in. By default this is the directory the ctags executable lives
+in, which is usually not writable, so this option is mainly useful if the
+cache files are kept in a separate location. Note that the files still have to
+be named as documented above.
+
+Example:
+>
+        let g:tagbar_ctags_cache_dir = '~/.cache/tagbar'
+<
+
                                                       *g:tagbar_ctags_options*
 g:tagbar_ctags_options
 Default: undefined
